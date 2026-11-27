@@ -55,7 +55,8 @@ public class CTNHMultiblockMachineBuilder extends
         return cnLangValue;
     }
 
-    private String under_component = this.registrate.getModid() + ".copyright.info";
+    @Nullable
+    private String underTooltipKey;
 
     public CTNHMultiblockMachineBuilder recipeTypes(GTRecipeType... recipeTypes) {
         if (recipeTypes.length == 0) {
@@ -106,7 +107,7 @@ public class CTNHMultiblockMachineBuilder extends
 
     @Generated
     public CTNHMultiblockMachineBuilder addUnderTooltip(String tooltip) {
-        this.under_component = tooltip;
+        this.underTooltipKey = tooltip;
         return this;
     }
 
@@ -116,7 +117,8 @@ public class CTNHMultiblockMachineBuilder extends
         definition.setTooltipBuilder(definition.getTooltipBuilder().andThen(
                 (is, c) -> {
                     c.add(Component.literal("————————————————————————"));
-                    c.add(Component.translatable(under_component));
+                    c.add(underTooltipKey == null ? cnRegistrate.copyrightTooltip() :
+                            Component.translatable(underTooltipKey));
                 }));
         return definition;
     }

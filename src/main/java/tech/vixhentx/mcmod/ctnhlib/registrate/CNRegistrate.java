@@ -40,6 +40,7 @@ import com.tterrag.registrate.util.nullness.NonNullSupplier;
 import org.apache.commons.lang3.function.TriFunction;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import tech.vixhentx.mcmod.ctnhlib.langprovider.LangProcessor;
 import tech.vixhentx.mcmod.ctnhlib.registrate.builders.*;
 
@@ -56,13 +57,25 @@ import static tech.vixhentx.mcmod.ctnhlib.utils.EnvUtils.isDataGen;
 @SuppressWarnings("removal")
 public class CNRegistrate extends GTRegistrate {
 
+    @Nullable
+    private final CTNHCopyright copyright;
+
     /**
      * Construct a new Registrate for the given mod ID.
      *
      * @param modid The mod ID for which objects will be registered
      */
     protected CNRegistrate(String modid) {
+        this(modid, null);
+    }
+
+    protected CNRegistrate(String modid, @Nullable CTNHCopyright copyright) {
         super(modid);
+        this.copyright = copyright;
+    }
+
+    public Component copyrightTooltip() {
+        return copyright == null ? Component.translatable(getModid() + ".copyright.info") : copyright.tooltip();
     }
 
     public <T extends Item> CTNHItemBuilder<T, GTRegistrate> item(String name,
