@@ -11,7 +11,8 @@
     "TMRVMixin"
   ],
   "client": [
-    "PonderUIMixin"
+    "PonderUIMixin",
+    "ponder.PonderTagScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1
