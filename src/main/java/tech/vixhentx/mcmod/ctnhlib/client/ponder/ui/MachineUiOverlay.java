@@ -55,6 +55,7 @@ final class MachineUiOverlay {
     private static final String SLOT_INDEX_KEY = "ctnhlib.tooltip.slot_index";
     /** 同上，储罐的序号。 */
     private static final String TANK_INDEX_KEY = "ctnhlib.tooltip.tank_index";
+    private static final String FLUID_FILTER_INDEX_KEY = "ctnhlib.tooltip.fluid_filter_index";
     private static final String BUTTON_INDEX_KEY = "ctnhlib.tooltip.button_index";
 
     private MachineUiOverlay() {}
@@ -198,13 +199,11 @@ final class MachineUiOverlay {
 
     /**
      * Ponder 的编辑模式（{@code PonderConfig.Client().editingMode}）打开时，把悬停控件在机器里的真实序号
-     * 加在 tooltip 第一行——写场景时对着它填 {@code slot(index)} / {@code tank(index)} /
-     * {@code outlineButton(index)}。玩家背包的槽位不算在内，也不出现这行。
+     * 加在 tooltip 第一行。流体过滤槽独立编号，对应 {@code outline(Part.FLUID_FILTER, index)}。
+     * 玩家背包的槽位不算在内，也不出现这行。
      *
      * <p>
-     * 槽位、储罐、按钮都靠「控件对象在这份收集清单里的位置」反查序号，和
-     * {@code MachineUiPanel} 里 {@code slot}/{@code tank}/{@code button} 用的是同一份清单，
-     * 所以这里读到的数字就是场景里该填的数字。
+     * 按控件在 {@code MachineUiPanel} 各自清单里的位置反查序号，这就是场景里该填的数字。
      */
     private static void appendIndexLine(MachineUiPanel panel, Widget hovered, List<Component> lines) {
         if (!PonderIndex.editingModeActive()) {
@@ -214,6 +213,13 @@ final class MachineUiOverlay {
             int index = panel.machineSlots().indexOf(slot);
             if (index >= 0) {
                 lines.add(0, Component.translatable(SLOT_INDEX_KEY, index).withStyle(ChatFormatting.GRAY));
+            }
+            return;
+        }
+        if (MachineUiPanel.isFluidFilter(hovered)) {
+            int index = panel.fluidFilters().indexOf(hovered);
+            if (index >= 0) {
+                lines.add(0, Component.translatable(FLUID_FILTER_INDEX_KEY, index).withStyle(ChatFormatting.GRAY));
             }
             return;
         }

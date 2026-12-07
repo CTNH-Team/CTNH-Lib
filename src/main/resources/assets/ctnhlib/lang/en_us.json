@@ -35,6 +35,7 @@
     "command.ctnhlib.showtag.fluid_member": "- %1$s (%2$s)",
     "ctnhlib.tooltip.added_by": "Added by %s",
     "ctnhlib.tooltip.button_index": "button %s",
+    "ctnhlib.tooltip.fluid_filter_index": "fluid filter %s",
     "ctnhlib.tooltip.slot_index": "slot %s",
     "ctnhlib.tooltip.tank_index": "tank %s",
     "ctnhlib.ponder.ui.ui_details": "Show UI details"

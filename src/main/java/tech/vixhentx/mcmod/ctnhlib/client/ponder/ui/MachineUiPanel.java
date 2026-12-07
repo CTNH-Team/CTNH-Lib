@@ -3,9 +3,11 @@
 package tech.vixhentx.mcmod.ctnhlib.client.ponder.ui;
 
 import com.gregtechceu.gtceu.api.gui.fancy.ConfiguratorPanel;
+import com.gregtechceu.gtceu.api.gui.widget.PhantomFluidWidget;
 import com.gregtechceu.gtceu.api.machine.MetaMachine;
 
 import com.lowdragmc.lowdraglib.gui.modular.ModularUI;
+import com.lowdragmc.lowdraglib.gui.widget.PhantomTankWidget;
 import com.lowdragmc.lowdraglib.gui.widget.ProgressWidget;
 import com.lowdragmc.lowdraglib.gui.widget.SlotWidget;
 import com.lowdragmc.lowdraglib.gui.widget.Widget;
@@ -20,7 +22,7 @@ import java.util.List;
 
 /**
  * 一次解析出来的机器面板：机器真实的 {@link ModularUI}、它在屏幕上的边界，以及按控件顺序排好的
- * 机器槽位、储罐与进度条。BlockEntity 重建（场景重播、跳步）后这份快照就作废，重新解析。
+ * 机器槽位、储罐、流体过滤槽与进度条。BlockEntity 重建（场景重播、跳步）后这份快照就作废，重新解析。
  *
  * <p>
  * 控件都画自己的缓存值，所以槽位、储罐、进度条在 {@link MachineUiPanelBuilder} 里统一打开
@@ -28,7 +30,8 @@ import java.util.List;
  */
 record MachineUiPanel(BlockEntity blockEntity, ModularUI modularUi, int originX, int originY, int width, int height,
                       MetaMachine machine, List<SlotWidget> machineSlots, List<Widget> machineTanks,
-                      List<ProgressWidget> progressWidgets, List<Widget> machineButtons, @Nullable Widget circuit,
+                      List<Widget> fluidFilters, List<ProgressWidget> progressWidgets, List<Widget> machineButtons,
+                      @Nullable Widget circuit,
                       @Nullable ConfiguratorPanel configurators, @Nullable Widget tabs) {
 
     /**
@@ -39,6 +42,8 @@ record MachineUiPanel(BlockEntity blockEntity, ModularUI modularUi, int originX,
         return switch (outline.part()) {
             case SLOT -> one(slot(outline.index()));
             case TANK -> one(tank(outline.index()));
+            case FLUID_FILTER -> one(outline.index() >= 0 && outline.index() < fluidFilters.size() ?
+                    fluidFilters.get(outline.index()) : null);
             case PROGRESS -> one(outline.index() >= 0 && outline.index() < progressWidgets.size() ?
                     progressWidgets.get(outline.index()) : null);
             case BUTTON -> one(button(outline.index()));
@@ -70,13 +75,16 @@ record MachineUiPanel(BlockEntity blockEntity, ModularUI modularUi, int originX,
         return index < 0 || index >= machineTanks.size() ? null : machineTanks.get(index);
     }
 
-    /**
-     * 机器 UI 里的流体槽：GT 的 TankWidget 和 LDLib 的 TankWidget 是两份实现，都要认。
-     * LDLib 那份用的是自己的 {@code com.lowdragmc.lowdraglib.side.fluid.FluidStack}，走 FluidHelperImpl 转换。
-     */
+    /** 过滤槽继承了储罐控件，但只用于选择流体，不占用储罐编号。 */
+    static boolean isFluidFilter(Widget widget) {
+        return widget instanceof PhantomFluidWidget ||
+                widget instanceof com.lowdragmc.lowdraglib.gui.widget.PhantomFluidWidget ||
+                widget instanceof PhantomTankWidget;
+    }
+
     static boolean isTank(Widget widget) {
-        return widget instanceof com.gregtechceu.gtceu.api.gui.widget.TankWidget ||
-                widget instanceof com.lowdragmc.lowdraglib.gui.widget.TankWidget;
+        return (widget instanceof com.gregtechceu.gtceu.api.gui.widget.TankWidget ||
+                widget instanceof com.lowdragmc.lowdraglib.gui.widget.TankWidget) && !isFluidFilter(widget);
     }
 
     static @Nullable FluidStack fluidOf(Widget tank) {

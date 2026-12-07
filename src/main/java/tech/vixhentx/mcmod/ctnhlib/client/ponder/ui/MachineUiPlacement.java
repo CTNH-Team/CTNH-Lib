@@ -88,7 +88,7 @@ public final class MachineUiPlacement {
         return new SlotTarget(index);
     }
 
-    /** 第 index 个机器储罐，顺序与 UI 里 tank 控件的排列一致。 */
+    /** 第 index 个机器储罐，按控件的排列顺序编号，跳过流体过滤槽。 */
     public TankTarget tank(int index) {
         return new TankTarget(index);
     }
@@ -122,7 +122,7 @@ public final class MachineUiPlacement {
      * 再在面板里把它收集起来，公共 API 一行都不用动。
      *
      * <p>
-     * {@code index} 只对「有顺序」的类别有意义（槽位、储罐、机器页按钮按收集顺序编号）；
+     * {@code index} 只对「有顺序」的类别有意义（如槽位、储罐、流体过滤槽、机器页按钮）；
      * 语义类（编程电路 UI、配置器面板里的那几个开关）忽略它，传 0 即可。
      */
     public MachineUiPlacement outline(Part part, int index, int delayTicks) {
@@ -284,11 +284,12 @@ public final class MachineUiPlacement {
      *
      * <p>
      * 公开是刻意的：它是红框的唯一扩展点，加一类控件就加一个值，配合 {@link #outline(Part, int, int)}
-     * 使用。带索引的值（SLOT / TANK / BUTTON）身份由收集顺序决定，改机器 UI 的添加顺序会让编号平移。
+     * 使用。带索引的值由各类控件的收集顺序决定，改机器 UI 的添加顺序会让编号平移。
      */
     public enum Part {
         SLOT,
         TANK,
+        FLUID_FILTER,
         PROGRESS,
         /** 本库自己画的编程电路 UI（按钮 + 展开面板）。 */
         CIRCUIT,

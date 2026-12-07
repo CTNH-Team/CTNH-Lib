@@ -113,7 +113,7 @@ final class MachineUiPanelBuilder {
             applyFancyChrome(fancy, ui);
         }
         List<SlotWidget> slots = collectMachineSlots(modularUi);
-        List<Widget> tanks = collectMachineTanks(modularUi);
+        FluidWidgets fluidWidgets = collectFluidWidgets(modularUi);
         List<ProgressWidget> progress = collectProgressWidgets(modularUi);
         List<Widget> buttons = collectMachineButtons(fancy);
 
@@ -129,10 +129,12 @@ final class MachineUiPanelBuilder {
         // 否则第一帧图标就是旧的（而且点击时算出的新状态也永远是旧的）。
         ConfiguratorTabs.syncConfigurators(fancy == null ? null : fancy.getConfiguratorPanel());
         Bounds bounds = measure(root);
-        CTNHLib.LOGGER.debug("MachineUI at {}: panel {}x{} at ({}, {}), {} machine slot(s), {} tank(s)", machinePos,
-                bounds.width(), bounds.height(), bounds.x(), bounds.y(), slots.size(), tanks.size());
+        CTNHLib.LOGGER.debug(
+                "MachineUI at {}: panel {}x{} at ({}, {}), {} machine slot(s), {} tank(s), {} fluid filter(s)",
+                machinePos, bounds.width(), bounds.height(), bounds.x(), bounds.y(), slots.size(),
+                fluidWidgets.tanks().size(), fluidWidgets.filters().size());
         return new MachineUiPanel(blockEntity, modularUi, bounds.x(), bounds.y(), bounds.width(), bounds.height(),
-                machine, slots, tanks, progress, buttons, circuitUi,
+                machine, slots, fluidWidgets.tanks(), fluidWidgets.filters(), progress, buttons, circuitUi,
                 fancy == null ? null : fancy.getConfiguratorPanel(),
                 fancy == null ? null : fancy.getSideTabsWidget());
     }
@@ -345,14 +347,20 @@ final class MachineUiPanelBuilder {
         }
     }
 
-    private static List<Widget> collectMachineTanks(ModularUI modularUi) {
+    private static FluidWidgets collectFluidWidgets(ModularUI modularUi) {
         List<Widget> tanks = new ArrayList<>();
+        List<Widget> filters = new ArrayList<>();
         for (Widget widget : modularUi.mainGroup.getContainedWidgets(true)) {
-            if (MachineUiPanel.isTank(widget) && widget.isVisible()) {
+            if (!widget.isVisible()) {
+                continue;
+            }
+            if (MachineUiPanel.isFluidFilter(widget)) {
+                filters.add(widget);
+            } else if (MachineUiPanel.isTank(widget)) {
                 tanks.add(widget);
             }
         }
-        return tanks;
+        return new FluidWidgets(tanks, filters);
     }
 
     private static List<ProgressWidget> collectProgressWidgets(ModularUI modularUi) {
@@ -374,6 +382,8 @@ final class MachineUiPanelBuilder {
         }
         return slots;
     }
+
+    private record FluidWidgets(List<Widget> tanks, List<Widget> filters) {}
 
     private record Bounds(int x, int y, int width, int height) {}
 }

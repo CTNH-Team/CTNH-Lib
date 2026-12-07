@@ -35,6 +35,7 @@
     "command.ctnhlib.showtag.fluid_member": "- %1$s (%2$s)",
     "ctnhlib.tooltip.added_by": "由%s添加",
     "ctnhlib.tooltip.button_index": "按钮 %s",
+    "ctnhlib.tooltip.fluid_filter_index": "流体过滤槽 %s",
     "ctnhlib.tooltip.slot_index": "槽位 %s",
     "ctnhlib.tooltip.tank_index": "储罐 %s",
     "ctnhlib.ponder.ui.ui_details": "查看 UI 详情"
