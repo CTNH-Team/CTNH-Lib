@@ -15,6 +15,7 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import com.tterrag.registrate.util.entry.ItemEntry;
 import tech.vixhentx.mcmod.ctnhlib.command.CTNHCommands;
 import tech.vixhentx.mcmod.ctnhlib.data.DataFilterPack;
+import tech.vixhentx.mcmod.ctnhlib.radiation.CTNHRadiation;
 import tech.vixhentx.mcmod.ctnhlib.registrate.CTNHLibNetworking;
 
 import static com.gregtechceu.gtceu.common.registry.GTRegistration.REGISTRATE;
@@ -26,14 +27,17 @@ public class CommonProxy {
         eventBus.register(this);
         // Forge-bus events such as RegisterCommandsEvent must be subscribed to the global Forge bus.
         MinecraftForge.EVENT_BUS.register(CommonProxy.class);
-        init();
+        init(context);
 
         ItemEntry<MultiblockHelper> multiblockHelper = REGISTRATE
                 .item("mutiblock_helper", MultiblockHelper::new)
                 .register();
     }
 
-    public static void init() {}
+    public static void init(FMLJavaModLoadingContext context) {
+        // 辐射引擎：注册配置、挂 Forge 总线订阅，并在 FMLLoadCompleteEvent 冻结注册表。
+        CTNHRadiation.init(context.getModEventBus());
+    }
 
     @SubscribeEvent
     public void commonSetup(FMLCommonSetupEvent event) {

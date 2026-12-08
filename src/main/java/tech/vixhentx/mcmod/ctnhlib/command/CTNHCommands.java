@@ -4,6 +4,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderSet;
@@ -25,15 +26,24 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.phys.Vec3;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import tech.vixhentx.mcmod.ctnhlib.command.CTNHCommandInspector.FluidEntry;
 import tech.vixhentx.mcmod.ctnhlib.command.CTNHCommandInspector.InspectType;
 import tech.vixhentx.mcmod.ctnhlib.command.CTNHCommandInspector.TagMember;
+import tech.vixhentx.mcmod.ctnhlib.radiation.CTNHRadiation;
+import tech.vixhentx.mcmod.ctnhlib.radiation.Dose;
+import tech.vixhentx.mcmod.ctnhlib.radiation.RadiationCompat;
+import tech.vixhentx.mcmod.ctnhlib.radiation.RadiationInventorySource;
+import tech.vixhentx.mcmod.ctnhlib.radiation.RadiationSourceRegistry;
+import tech.vixhentx.mcmod.ctnhlib.radiation.RadiationSymptoms;
+import tech.vixhentx.mcmod.ctnhlib.radiation.ShieldingResolver;
 
 import java.util.List;
 import java.util.Optional;
@@ -54,6 +64,9 @@ public final class CTNHCommands {
     private static final ChatFormatting NBT_COLOR = ChatFormatting.LIGHT_PURPLE;
     private static final ChatFormatting TAG_COLOR = ChatFormatting.DARK_GREEN;
     private static final ChatFormatting MOD_COLOR = ChatFormatting.DARK_AQUA;
+
+    /** {@code /ctnh radiation} 最多列出的背包来源条目数。 */
+    private static final int MAX_RADIATION_SOURCES = 5;
 
     private static final TagKey<Block> ORE_BLOCKS_TAG = TagKey.create(Registries.BLOCK,
             new ResourceLocation("forge", "ores"));
@@ -96,8 +109,178 @@ public final class CTNHCommands {
                 .then(literal("showores")
                         .requires(src -> src.hasPermission(2))
                         .then(argument("radius", IntegerArgumentType.integer(1, 4))
-                                .executes(CTNHCommands::executeShowOres)));
+                                .executes(CTNHCommands::executeShowOres)))
+                .then(literal("radiation")
+                        .executes(CTNHCommands::executeRadiation)
+                        .then(literal("scan")
+                                .executes(CTNHCommands::executeRadiationScan))
+                        .then(argument("target", EntityArgument.player())
+                                .requires(src -> src.hasPermission(2))
+                                .executes(CTNHCommands::executeRadiationTarget)));
         dispatcher.register(root);
+    }
+
+    // ---- /ctnh radiation 辐射状态 -----------------------------------------------------
+
+    private static int executeRadiation(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer self = ctx.getSource().getPlayer();
+        if (self == null) {
+            ctx.getSource().sendFailure(CTNHCommandChatHelper.error(
+                    Component.translatable("command.ctnhlib.error.player_only")));
+            return 0;
+        }
+        return showRadiation(ctx.getSource(), self);
+    }
+
+    private static int executeRadiationTarget(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        return showRadiation(ctx.getSource(), EntityArgument.getPlayer(ctx, "target"));
+    }
+
+    /**
+     * 立即扫描玩家所在区块，报告"扫到几个放射性方块 / 有几个过门槛"。
+     *
+     * <p>
+     * 这是排查"我放了方块但没反应"的第一入口：如果放射性方块数为 0，说明材料没被识别（绑定问题）；
+     * 如果大于 0 但登记数为 0，说明活度低于门槛（去调 {@code physics.worldSourceMinBq}）。
+     */
+    private static int executeRadiationScan(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (player == null) {
+            ctx.getSource().sendFailure(CTNHCommandChatHelper.error(
+                    Component.translatable("command.ctnhlib.error.player_only")));
+            return 0;
+        }
+        ServerLevel level = player.serverLevel();
+        RadiationSourceRegistry.ScanReport report = CTNHRadiation.scanChunkNow(level, player.blockPosition());
+        Component line = Component.translatable("command.ctnhlib.radiation.scan",
+                report.radioactiveBlocks(), report.registeredSources(),
+                Dose.formatBq(report.totalBq()), Dose.formatBq(report.threshold()));
+        ctx.getSource().sendSuccess(() -> CTNHCommandChatHelper.info(line), false);
+
+        double contamination = CTNHRadiation.contaminationBq(level, player.blockPosition());
+        Component contaminationLine = Component.translatable("command.ctnhlib.radiation.scan_contamination",
+                Dose.formatBq(contamination));
+        ctx.getSource().sendSuccess(() -> CTNHCommandChatHelper.info(contaminationLine), false);
+
+        // 朝最近源的屏蔽透过率：躲到铅墙后面时这两个数字应该明显变小。
+        BlockPos nearest = CTNHRadiation.nearestSourcePos(level, player.getEyePosition());
+        if (nearest != null) {
+            ShieldingResolver.Attenuation attenuation = CTNHRadiation.attenuation(level,
+                    player.getEyePosition(), Vec3.atCenterOf(nearest));
+            Component shieldingLine = Component.translatable("command.ctnhlib.radiation.scan_shielding",
+                    String.format(java.util.Locale.ROOT, "%.3f", attenuation.xRayPass()),
+                    String.format(java.util.Locale.ROOT, "%.3f", attenuation.neutronPass()));
+            ctx.getSource().sendSuccess(() -> CTNHCommandChatHelper.info(shieldingLine), false);
+        }
+        return 1;
+    }
+
+    /**
+     * 输出一名玩家的辐射状态：累积剂量、平滑剂量率、环境本底与背包辐射的分解，以及背包里贡献最大的几件
+     * 物品。本底与背包两行之和恒等于"合计"，方便直接对账。
+     */
+    private static int showRadiation(CommandSourceStack source, ServerPlayer player) {
+        ServerLevel level = player.serverLevel();
+        long now = level.getGameTime();
+        Dose dose = CTNHRadiation.doseOf(player);
+        double background = CTNHRadiation.backgroundSvPerHour(level, player.blockPosition());
+        double inventory = CTNHRadiation.inventorySvPerHour(player, now);
+        double field = CTNHRadiation.fieldSvPerHour(level, player.getEyePosition(), now);
+        double contamination = CTNHRadiation.contaminationSvPerHour(level, player.blockPosition(),
+                player.isInWater());
+        double combined = background + inventory + field + contamination;
+
+        source.sendSuccess(() -> CTNHCommandChatHelper.heading(
+                Component.translatable("command.ctnhlib.radiation.heading")), false);
+        sendRadiationLine(source, Component.translatable("command.ctnhlib.radiation.player"),
+                player.getGameProfile().getName(), ChatFormatting.AQUA);
+        sendRadiationLine(source, Component.translatable("command.ctnhlib.radiation.total"),
+                dose.formatTotal(), ChatFormatting.YELLOW);
+        sendRadiationLine(source, Component.translatable("command.ctnhlib.radiation.rate"),
+                dose.formatRate(), rateColor(dose.svPerHour()));
+        int stage = RadiationSymptoms.stageOf(dose.svTotal(), dose.svPerHour());
+        source.sendSuccess(() -> Component.empty()
+                .append(Component.translatable("command.ctnhlib.radiation.stage").withStyle(ChatFormatting.AQUA))
+                .append(Component.literal(": ").withStyle(ChatFormatting.GRAY))
+                .append(RadiationSymptoms.stageComponent(stage).copy().withStyle(stageColor(stage))),
+                false);
+        sendRadiationLine(source, Component.translatable("command.ctnhlib.radiation.background"),
+                Dose.formatRate(background), rateColor(background));
+        sendRadiationLine(source, Component.translatable("command.ctnhlib.radiation.inventory"),
+                Dose.formatRate(inventory), rateColor(inventory));
+        sendRadiationLine(source, Component.translatable("command.ctnhlib.radiation.field"),
+                Dose.formatRate(field), rateColor(field));
+        sendRadiationLine(source, Component.translatable("command.ctnhlib.radiation.contamination"),
+                Dose.formatRate(contamination), rateColor(contamination));
+        sendRadiationLine(source, Component.translatable("command.ctnhlib.radiation.combined"),
+                Dose.formatRate(combined), rateColor(combined));
+        sendRadiationLine(source, Component.translatable("command.ctnhlib.radiation.nc"),
+                String.format(java.util.Locale.ROOT, "%.3f Rad (%.1f%%)",
+                        RadiationCompat.toRads(dose.svTotal()), RadiationCompat.toProgress(dose.svTotal()) * 100.0D),
+                ChatFormatting.GRAY);
+        sendRadiationLine(source, Component.translatable("command.ctnhlib.radiation.world"),
+                CTNHRadiation.worldSourceCount(level) + " / " + CTNHRadiation.contaminatedChunkCount(level) + " / " +
+                        CTNHRadiation.fieldSubChunkCount(level),
+                ChatFormatting.GRAY);
+        sendRadiationLine(source, Component.translatable("command.ctnhlib.radiation.registry"),
+                CTNHRadiation.isotopeCount() + " / " + CTNHRadiation.radioactiveMaterialCount(),
+                ChatFormatting.GRAY);
+        // 开关状态用 Component 直接拼，避免在服务端 getString() 把语言固定成服务端语言。
+        Component takeoverValue = Component.translatable(CTNHRadiation.isGtTakeoverActive() ?
+                "command.ctnhlib.radiation.on" : "command.ctnhlib.radiation.off")
+                .withStyle(CTNHRadiation.isGtTakeoverActive() ? ChatFormatting.GREEN : ChatFormatting.GRAY);
+        source.sendSuccess(() -> Component.empty()
+                .append(Component.translatable("command.ctnhlib.radiation.takeover").withStyle(ChatFormatting.AQUA))
+                .append(Component.literal(": ").withStyle(ChatFormatting.GRAY))
+                .append(takeoverValue), false);
+
+        List<RadiationInventorySource.Contribution> contributions = CTNHRadiation.inventoryContributions(player, now);
+        if (contributions.isEmpty()) {
+            source.sendSuccess(() -> CTNHCommandChatHelper.info(
+                    Component.translatable("command.ctnhlib.radiation.sources.none")), false);
+            return 1;
+        }
+        source.sendSuccess(() -> CTNHCommandChatHelper.info(
+                Component.translatable("command.ctnhlib.radiation.sources")), false);
+        int shown = 0;
+        for (RadiationInventorySource.Contribution contribution : contributions) {
+            if (shown++ >= MAX_RADIATION_SOURCES) break;
+            ItemStack stack = contribution.stack();
+            String line = String.format(java.util.Locale.ROOT, "%s x%d -> %s | %s",
+                    stack.getHoverName().getString(), stack.getCount(),
+                    contribution.ncRads() > 0.0D ? String.format(java.util.Locale.ROOT, "%.4f Rad/t",
+                            contribution.ncRads()) : Dose.formatBq(contribution.totalBq()),
+                    Dose.formatRate(contribution.svPerHour()));
+            source.sendSuccess(() -> CTNHCommandChatHelper.info(Component.literal("  " + line)), false);
+        }
+        return 1;
+    }
+
+    private static void sendRadiationLine(CommandSourceStack source, Component label, String value,
+                                          ChatFormatting color) {
+        source.sendSuccess(() -> CTNHCommandChatHelper.buildLine(label, value, value, color), false);
+    }
+
+    /** 剂量率配色，与 HUD/盖革的档位保持一致。 */
+    private static ChatFormatting rateColor(double svPerHour) {
+        if (svPerHour < 1.0e-7) return ChatFormatting.GREEN;
+        if (svPerHour < 1.0e-5) return ChatFormatting.GRAY;
+        if (svPerHour < 1.0e-3) return ChatFormatting.YELLOW;
+        if (svPerHour < 0.1) return ChatFormatting.GOLD;
+        if (svPerHour < 10.0) return ChatFormatting.RED;
+        if (svPerHour < 100.0) return ChatFormatting.DARK_RED;
+        return ChatFormatting.LIGHT_PURPLE;
+    }
+
+    private static ChatFormatting stageColor(int stage) {
+        return switch (stage) {
+            case 0 -> ChatFormatting.GREEN;
+            case 1 -> ChatFormatting.YELLOW;
+            case 2 -> ChatFormatting.GOLD;
+            case 3 -> ChatFormatting.RED;
+            case 4 -> ChatFormatting.DARK_RED;
+            default -> ChatFormatting.LIGHT_PURPLE;
+        };
     }
 
     private static InspectType parseInspectType(CommandContext<CommandSourceStack> ctx) {
