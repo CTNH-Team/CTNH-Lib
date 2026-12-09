@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_8",
   "refmap": "mixins.ctnhlib.refmap.json",
   "mixins": [
+    "GTInventoryHazardMixin",
     "GTRecipesMixin",
     "MachineBuilderMixin",
     "RecipeManagerApplyMixin",
