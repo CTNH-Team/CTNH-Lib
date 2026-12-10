@@ -2,6 +2,8 @@
 // Copyright (C) 2026 mmyddd
 package tech.vixhentx.mcmod.ctnhlib.client.ponder.ui;
 
+import com.gregtechceu.gtceu.common.item.IntCircuitBehaviour;
+
 import net.createmod.catnip.math.Pointing;
 import net.createmod.ponder.api.scene.SceneBuilder;
 import net.minecraft.core.BlockPos;
@@ -41,6 +43,9 @@ public final class MachineUiPlacement {
     @Nullable
     private String recipeId;
     private int recipeDelayTicks;
+    private int circuitTabDelayTicks = -1;
+    @Nullable
+    private CircuitSetting circuitSetting;
     private float scale;
 
     MachineUiPlacement(SceneBuilder builder, MachineUI ui) {
@@ -91,6 +96,21 @@ public final class MachineUiPlacement {
     /** 第 index 个机器储罐，按控件的排列顺序编号，跳过流体过滤槽。 */
     public TankTarget tank(int index) {
         return new TankTarget(index);
+    }
+
+    /** Expand the native circuit tab after the given delay. Requires the configurator panel to be visible. */
+    public MachineUiPlacement expandCircuitTab(int delayTicks) {
+        this.circuitTabDelayTicks = Math.max(0, delayTicks);
+        return this;
+    }
+
+    /** Set the virtual circuit after the given delay, restoring it when the panel closes or replays. */
+    public MachineUiPlacement setCircuit(int configuration, int delayTicks) {
+        if (configuration < 0 || configuration > IntCircuitBehaviour.CIRCUIT_MAX) {
+            throw new IllegalArgumentException("Invalid circuit configuration: " + configuration);
+        }
+        this.circuitSetting = new CircuitSetting(configuration, Math.max(0, delayTicks));
+        return this;
     }
 
     /**
@@ -192,7 +212,7 @@ public final class MachineUiPlacement {
         return outline(Part.AUTO_OUTPUT, 0, delayTicks);
     }
 
-    /** 框住 GT 配置器面板里的电路设置按钮；要框本库画的那组电路 UI，用 {@link #outlineCircuit()}。 */
+    /** 框住 GT 的电路设置页签，红框会随按钮一起展开；独立电路面板用 {@link #outlineCircuit()}。 */
     public MachineUiPlacement outlineCircuitButton() {
         return outlineCircuitButton(0);
     }
@@ -227,7 +247,7 @@ public final class MachineUiPlacement {
         MachineUiElement element = new MachineUiElement(new Plan(ui, anchor, pointing, machinePos, scale,
                 List.copyOf(writes), List.copyOf(fluids), recipeId == null ? null : new RecipeFill(recipeId,
                         recipeDelayTicks),
-                List.copyOf(outlines)));
+                circuitTabDelayTicks, circuitSetting, List.copyOf(outlines)));
         builder.addInstruction(new ShowMachineUiInstruction(element, ticks));
     }
 
@@ -274,7 +294,7 @@ public final class MachineUiPlacement {
     /** 一次摆放的完整快照，交给 {@link MachineUiElement} 跑。 */
     record Plan(MachineUI ui, Vec3 anchor, Pointing pointing, BlockPos machinePos, float scale,
                 List<SlotWrite> slots, List<FluidWrite> fluids, @Nullable RecipeFill recipe,
-                List<Outline> outlines) {}
+                int circuitTabDelayTicks, @Nullable CircuitSetting circuitSetting, List<Outline> outlines) {}
 
     /** 一次红框请求：框哪一类控件、第几个、延迟多少 tick 亮起。 */
     record Outline(Part part, int index, int delayTicks) {}
@@ -307,6 +327,8 @@ public final class MachineUiPlacement {
 
     /** 一次配方填充：配方 id 与开始入料的延迟。 */
     record RecipeFill(String recipeId, int delayTicks) {}
+
+    record CircuitSetting(int configuration, int delayTicks) {}
 
     record SlotWrite(int index, ItemStack stack, int delayTicks) {}
 

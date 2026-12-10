@@ -17,6 +17,7 @@ import net.createmod.ponder.foundation.ui.PonderUI;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
@@ -62,7 +63,7 @@ final class MachineUiOverlay {
 
     static void render(PonderScene scene, GuiGraphics graphics, PonderUI screen, MachineUiElement owner,
                        MachineUiPanel panel, Vec3 anchor, Pointing pointing, float partialTicks, float fade,
-                       float scale, List<Box> boxes, float pulse, boolean full) {
+                       float scale, float pulse, boolean full) {
         Vec2 projected = scene.getTransform().sceneToScreen(anchor, partialTicks);
         int width = Math.round(panel.width() * scale) + PADDING * 2;
         int height = Math.round(panel.height() * scale) + PADDING * 2;
@@ -111,8 +112,8 @@ final class MachineUiOverlay {
         panel.modularUi().mainGroup.drawInBackground(graphics, Math.round(uiMouseX), Math.round(uiMouseY),
                 partialTicks);
         drawForeground(panel, graphics, Math.round(uiMouseX), Math.round(uiMouseY), partialTicks);
-        // 红框叠在面板之上，仍在同一套缩放与淡入里，所以跟着面板一起缩、一起淡。
-        drawBoxes(graphics, boxes, pulse);
+        // LDLib updates animated tab bounds during drawing, so measure the outlines afterwards.
+        drawBoxes(graphics, owner.outlineBoxes(panel), pulse);
         RenderSystem.setShaderColor(1, 1, 1, 1);
         graphics.pose().popPose();
 
@@ -151,15 +152,17 @@ final class MachineUiOverlay {
         }
         int alpha = Math.round((BOX_ALPHA_MIN + (BOX_ALPHA_MAX - BOX_ALPHA_MIN) * pulse) * 255f);
         int color = (alpha << 24) | 0xFF3020;
+        // Expanded GT tabs render at a higher depth than the rest of the panel.
+        RenderType overlay = RenderType.guiOverlay();
         for (Box box : boxes) {
             int x0 = box.x() - 1;
             int y0 = box.y() - 1;
             int x1 = box.x() + box.width() + 1;
             int y1 = box.y() + box.height() + 1;
-            graphics.fill(x0, y0, x1, y0 + BOX_THICKNESS, color);
-            graphics.fill(x0, y1 - BOX_THICKNESS, x1, y1, color);
-            graphics.fill(x0, y0 + BOX_THICKNESS, x0 + BOX_THICKNESS, y1 - BOX_THICKNESS, color);
-            graphics.fill(x1 - BOX_THICKNESS, y0 + BOX_THICKNESS, x1, y1 - BOX_THICKNESS, color);
+            graphics.fill(overlay, x0, y0, x1, y0 + BOX_THICKNESS, color);
+            graphics.fill(overlay, x0, y1 - BOX_THICKNESS, x1, y1, color);
+            graphics.fill(overlay, x0, y0 + BOX_THICKNESS, x0 + BOX_THICKNESS, y1 - BOX_THICKNESS, color);
+            graphics.fill(overlay, x1 - BOX_THICKNESS, y0 + BOX_THICKNESS, x1, y1 - BOX_THICKNESS, color);
         }
     }
 

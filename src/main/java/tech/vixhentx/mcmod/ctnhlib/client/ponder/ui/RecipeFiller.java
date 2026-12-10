@@ -2,11 +2,13 @@
 // Copyright (C) 2026 mmyddd
 package tech.vixhentx.mcmod.ctnhlib.client.ponder.ui;
 
+import com.gregtechceu.gtceu.api.capability.recipe.ItemRecipeCapability;
 import com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.gregtechceu.gtceu.api.recipe.GTRecipeDefinition;
 import com.gregtechceu.gtceu.api.recipe.GTRecipeType;
 import com.gregtechceu.gtceu.api.recipe.RecipeHelper;
+import com.gregtechceu.gtceu.api.recipe.ingredient.item.IntCircuitIngredient;
 import com.gregtechceu.gtceu.common.item.IntCircuitBehaviour;
 
 import com.lowdragmc.lowdraglib.gui.ingredient.IRecipeIngredientSlot;
@@ -22,7 +24,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.items.ItemStackHandler;
 
 import org.jetbrains.annotations.Nullable;
 import tech.vixhentx.mcmod.ctnhlib.CTNHLib;
@@ -31,6 +32,7 @@ import tech.vixhentx.mcmod.ctnhlib.client.ponder.machine.WorkingModelChange;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * 一次配方摆放的全部动作：入料进输入槽、流体进输入储罐；进度条走起来就把机器模型切成工作中的样子，
@@ -61,7 +63,6 @@ final class RecipeFiller {
     /** 配方要的编程电路：进机器的电路槽，不占输入槽。 */
     private ItemStack circuit = ItemStack.EMPTY;
     private boolean circuitApplied;
-    private ItemStack previousCircuit = ItemStack.EMPTY;
 
     /**
      * 这张配方要不要编程电路。面板出现前就得知道——要的话连电路 UI 一起画出来——所以单独问一次，
@@ -72,12 +73,7 @@ final class RecipeFiller {
         if (recipe == null) {
             return false;
         }
-        for (ItemStack stack : RecipeHelper.getInputItems(recipe, false)) {
-            if (IntCircuitBehaviour.isIntegratedCircuit(stack)) {
-                return true;
-            }
-        }
-        return false;
+        return itemInputs(recipe).anyMatch(IntCircuitBehaviour::isIntegratedCircuit);
     }
 
     RecipeFiller(MachineUiPlacement.RecipeFill fill, BlockPos machinePos) {
@@ -93,7 +89,6 @@ final class RecipeFiller {
         circuitApplied = false;
         progressValue = 0;
         circuit = ItemStack.EMPTY;
-        previousCircuit = ItemStack.EMPTY;
         if (!(panel.machine() instanceof IRecipeLogicMachine recipeMachine)) {
             error("this machine is not a recipe machine");
             return;
@@ -106,12 +101,13 @@ final class RecipeFiller {
         List<Integer> outputSlots = slotIndexes(panel.machineSlots(), IngredientIO.OUTPUT);
         List<Integer> inputTanks = tankIndexes(panel.machineTanks(), IngredientIO.INPUT);
         List<Integer> outputTanks = tankIndexes(panel.machineTanks(), IngredientIO.OUTPUT);
-        List<ItemStack> itemsIn = new ArrayList<>(RecipeHelper.getInputItems(recipe, false));
+        List<ItemStack> itemsIn = new ArrayList<>(itemInputs(recipe).toList());
         // 配方里的编程电路摘出来：它进机器的电路槽，不占输入槽。
         circuit = takeCircuit(itemsIn);
         if (!circuit.isEmpty() && !CircuitSlots.hasCircuit(panel.machine())) {
             error("the recipe needs circuit " + IntCircuitBehaviour.getCircuitConfiguration(circuit) +
                     " but this machine has no circuit slot");
+            circuit = ItemStack.EMPTY;
         }
         List<ItemStack> itemsOut = RecipeHelper.getOutputItems(recipe, false);
         List<FluidStack> fluidsIn = RecipeHelper.getInputFluids(recipe, false);
@@ -153,7 +149,7 @@ final class RecipeFiller {
      *
      * @return 这一 tick 是否切了模型——切了就得让场景重画一次，不然画面还是缓存里那张
      */
-    boolean tick(MachineUiPanel panel, int ticksShown) {
+    boolean tick(MachineUiPanel panel, MachineUiWrites writes, int ticksShown) {
         if (!planned) {
             return false;
         }
@@ -163,7 +159,7 @@ final class RecipeFiller {
         boolean switched = false;
         if (!circuit.isEmpty() && ticksShown >= fill.delayTicks() && !circuitApplied) {
             circuitApplied = true;
-            applyCircuit(panel);
+            writes.writeCircuit(panel, circuit);
         }
         if (ticksShown >= start && !runningApplied) {
             runningApplied = true;
@@ -178,22 +174,10 @@ final class RecipeFiller {
         return switched;
     }
 
-    /** 面板收起或场景回退：进度条停下，电路槽与机器模型退回原来的样子。 */
+    /** 面板收起或场景回退：机器模型退回原来的样子。 */
     void revert(MachineUiPanel panel) {
         if (panel == null) {
             return;
-        }
-        if (circuitApplied) {
-            circuitApplied = false;
-            if (CircuitSlots.hasCircuit(panel.machine())) {
-                try {
-                    CircuitSlots.storage(panel.machine()).setStackInSlot(0, previousCircuit);
-                } catch (Throwable t) {
-                    CTNHLib.LOGGER.error("CTNHLib: restoring the circuit of the machine at {} threw", machinePos,
-                            t);
-                }
-            }
-            previousCircuit = ItemStack.EMPTY;
         }
         if (idleApplied) {
             idleApplied = false;
@@ -205,18 +189,11 @@ final class RecipeFiller {
         }
     }
 
-    /** 把配方要的电路写进机器的电路槽；面板下方那组编码设置 UI 读的就是这个槽。 */
-    private void applyCircuit(MachineUiPanel panel) {
-        if (!CircuitSlots.hasCircuit(panel.machine())) {
-            return;
-        }
-        try {
-            ItemStackHandler slot = CircuitSlots.storage(panel.machine());
-            previousCircuit = slot.getStackInSlot(0).copy();
-            slot.setStackInSlot(0, circuit.copy());
-        } catch (Throwable t) {
-            CTNHLib.LOGGER.error("CTNHLib: setting the circuit of the machine at {} threw", machinePos, t);
-        }
+    private static Stream<ItemStack> itemInputs(GTRecipe recipe) {
+        // A circuit is not consumed: GT's IntCircuitIngredient.toStack() returns an empty stack.
+        return recipe.getInputContents(ItemRecipeCapability.CAP).stream()
+                .map(ingredient -> ingredient instanceof IntCircuitIngredient circuit ?
+                        IntCircuitBehaviour.stack(circuit.getConfiguration()) : ingredient.toStack());
     }
 
     /** 把配方的编程电路从物品输入里摘出来；一张配方最多一个电路。 */

@@ -2,13 +2,17 @@
 // Copyright (C) 2026 mmyddd
 package tech.vixhentx.mcmod.ctnhlib.client.ponder.ui;
 
+import com.gregtechceu.gtceu.common.item.IntCircuitBehaviour;
+
 import com.lowdragmc.lowdraglib.gui.widget.SlotWidget;
 import com.lowdragmc.lowdraglib.gui.widget.Widget;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.items.ItemStackHandler;
 
+import org.jetbrains.annotations.Nullable;
 import tech.vixhentx.mcmod.ctnhlib.CTNHLib;
 
 import java.util.ArrayList;
@@ -40,10 +44,18 @@ final class MachineUiWrites {
     private boolean[] fluidWritten;
     /** 各写入储罐在首次写入前的流体，回退时按它还原。 */
     private FluidStack[] fluidOriginals;
+    @Nullable
+    private final MachineUiPlacement.CircuitSetting circuitSetting;
+    private boolean circuitWritten;
+    @Nullable
+    private ItemStackHandler circuitStorage;
+    private ItemStack originalCircuit = ItemStack.EMPTY;
 
     MachineUiWrites(BlockPos machinePos, List<MachineUiPlacement.SlotWrite> slots,
-                    List<MachineUiPlacement.FluidWrite> tanks) {
+                    List<MachineUiPlacement.FluidWrite> tanks,
+                    @Nullable MachineUiPlacement.CircuitSetting circuitSetting) {
         this.machinePos = machinePos;
+        this.circuitSetting = circuitSetting;
         this.slots = new ArrayList<>(slots);
         this.ownSlots = slots.size();
         this.written = new boolean[ownSlots];
@@ -86,12 +98,50 @@ final class MachineUiWrites {
     void resetMarks() {
         Arrays.fill(written, false);
         Arrays.fill(fluidWritten, false);
+        circuitWritten = false;
     }
 
-    /** 跑一次时间线：到点的槽位与储罐按各自的延迟写入。 */
+    /** 跑一次时间线：到点的槽位、储罐与电路按各自的延迟写入。 */
     void tick(MachineUiPanel panel, int ticksShown) {
         tickSlots(panel, ticksShown);
         tickTanks(panel, ticksShown);
+        if (circuitSetting != null && !circuitWritten && ticksShown >= circuitSetting.delayTicks()) {
+            circuitWritten = true;
+            writeCircuit(panel, IntCircuitBehaviour.stack(circuitSetting.configuration()));
+        }
+    }
+
+    void writeCircuit(MachineUiPanel panel, ItemStack circuit) {
+        ItemStackHandler storage = CircuitSlots.storage(panel.machine());
+        if (storage == null) {
+            CTNHLib.LOGGER.error("CTNHLib: the machine at {} has no programmable circuit slot", machinePos);
+            return;
+        }
+        try {
+            // Keep the original from before the first write, even if the panel widget tree is rebuilt.
+            if (circuitStorage != storage) {
+                restoreCircuit();
+                originalCircuit = storage.getStackInSlot(0).copy();
+                circuitStorage = storage;
+            }
+            storage.setStackInSlot(0, circuit.copy());
+        } catch (RuntimeException e) {
+            CTNHLib.LOGGER.error("CTNHLib: setting the circuit of the machine at {} threw", machinePos, e);
+        }
+    }
+
+    private void restoreCircuit() {
+        if (circuitStorage == null) {
+            return;
+        }
+        try {
+            circuitStorage.setStackInSlot(0, originalCircuit);
+        } catch (RuntimeException e) {
+            CTNHLib.LOGGER.error("CTNHLib: restoring the circuit of the machine at {} threw", machinePos, e);
+        } finally {
+            circuitStorage = null;
+            originalCircuit = ItemStack.EMPTY;
+        }
     }
 
     /** 槽位写入时间线：到点后让数量在 {@link #FILL_TICKS} 个 tick 内从 0 叠加到目标值。 */
@@ -191,6 +241,7 @@ final class MachineUiWrites {
                 }
             }
         }
+        restoreCircuit();
         resetMarks();
         if (restoredSlots + restoredTanks > 0) {
             CTNHLib.LOGGER.info("CTNHLib: restored {} slot(s) and {} tank(s) of the machine at {}", restoredSlots,

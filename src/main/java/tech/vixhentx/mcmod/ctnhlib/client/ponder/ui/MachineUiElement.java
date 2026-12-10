@@ -46,6 +46,7 @@ public class MachineUiElement extends AnimatedOverlayElementBase {
     private final RecipeFiller recipe;
     /** 配方要编程电路时，面板里连电路 UI 一起画（场景没写 showCircuit() 也画）。 */
     private final boolean recipeCircuit;
+    private final int circuitTabDelayTicks;
     /** 这次摆放的缩放；0 表示用界面定义自己的 scale / fitToPanel。 */
     private final float scale;
     /** 红框计划：框哪一类控件、第几个、延迟多少 tick 亮起。 */
@@ -56,6 +57,7 @@ public class MachineUiElement extends AnimatedOverlayElementBase {
     private long seenRebuildGeneration;
     /** 每个红框只报一次「框不到」，免得每帧刷日志。 */
     private boolean[] reportedOutlines;
+    private boolean reportedMissingCircuitTab;
     private boolean failed;
     /** 面板已经演完：时间线不再跑，免得隐藏后还被 tick 到、把自己的写入重放一遍。 */
     private boolean finished;
@@ -74,9 +76,10 @@ public class MachineUiElement extends AnimatedOverlayElementBase {
                             "one-step at(machinePos); nothing is drawn for this segment");
             this.failed = true;
         }
-        this.writes = new MachineUiWrites(this.machinePos, plan.slots(), plan.fluids());
+        this.writes = new MachineUiWrites(this.machinePos, plan.slots(), plan.fluids(), plan.circuitSetting());
         this.recipe = plan.recipe() == null ? null : new RecipeFiller(plan.recipe(), this.machinePos);
         this.recipeCircuit = RecipeFiller.needsCircuit(plan.recipe());
+        this.circuitTabDelayTicks = plan.circuitTabDelayTicks();
         this.scale = plan.scale();
         this.outlines = plan.outlines();
         this.reportedOutlines = new boolean[this.outlines.size()];
@@ -136,14 +139,31 @@ public class MachineUiElement extends AnimatedOverlayElementBase {
             return;
         }
         current.modularUi().mainGroup.updateScreen();
+        expandScheduledCircuitTab(current);
         // 不是详情模式时也要刷配置器缓存：关掉详情后机器状态已经写回，图标得跟着回到打开前的样子，
         // 不能等到下次再打开模式才更新（LDLib 容器不在，这个缓存的刷新只能我们自己来）。
         ConfiguratorTabs.syncConfigurators(current.configurators());
         // 配方按进度条开关机，改的是机器模型；Ponder 把世界渲染缓存住了，切完得让它重画一次。
-        if (recipe != null && recipe.tick(current, ticksShown)) {
+        if (recipe != null && recipe.tick(current, writes, ticksShown)) {
             MachineEdits.redraw(scene);
         }
         writes.tick(current, ticksShown);
+    }
+
+    /** Restore the tab prescribed by the current playback tick after a rebuild or UI details. */
+    boolean expandScheduledCircuitTab(MachineUiPanel panel) {
+        if (failed || finished || circuitTabDelayTicks < 0 || ticksShown < circuitTabDelayTicks) {
+            return false;
+        }
+        if (ConfiguratorTabs.expandCircuitTab(panel.configurators())) {
+            return true;
+        }
+        if (!reportedMissingCircuitTab) {
+            reportedMissingCircuitTab = true;
+            CTNHLib.LOGGER.error("CTNHLib: cannot expand the circuit tab of the machine at {}: " +
+                    "no visible circuit configurator", machinePos);
+        }
+        return false;
     }
 
     @Override
@@ -157,7 +177,7 @@ public class MachineUiElement extends AnimatedOverlayElementBase {
         }
         try {
             MachineUiOverlay.render(scene, graphics, screen, this, current, anchor, pointing, partialTicks, fade,
-                    actualScale(screen, current), outlineBoxes(current), pulse(), ui.full());
+                    actualScale(screen, current), pulse(), ui.full());
         } catch (Throwable t) {
             fail("rendering the machine UI", t);
         }
@@ -177,7 +197,7 @@ public class MachineUiElement extends AnimatedOverlayElementBase {
     }
 
     /** 到点的红框：取出控件的矩形（面板坐标）；这台机器没有那一类控件时报一行 error，只报一次。 */
-    private List<MachineUiOverlay.Box> outlineBoxes(MachineUiPanel panel) {
+    List<MachineUiOverlay.Box> outlineBoxes(MachineUiPanel panel) {
         if (outlines.isEmpty()) {
             return List.of();
         }

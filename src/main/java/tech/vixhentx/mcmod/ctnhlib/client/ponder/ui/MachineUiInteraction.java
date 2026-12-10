@@ -87,14 +87,16 @@ public final class MachineUiInteraction {
         }
     }
 
-    /** 关掉模式时把展开中的配置器收起来：不然后面几段里会一直挂着一个电路设置面板。 */
+    /** 退出详情时还原场景的配置器页签；场景没有打开页签时收起配置器。 */
     private static void collapseConfigurators() {
         for (View view : FRAME) {
             ConfiguratorPanel configurators = view.panel().configurators();
             if (configurators == null) {
                 continue;
             }
-            configurators.collapseTab();
+            if (!view.owner().expandScheduledCircuitTab(view.panel())) {
+                configurators.collapseTab();
+            }
             ConfiguratorTabs.syncConfigurators(configurators);
         }
     }

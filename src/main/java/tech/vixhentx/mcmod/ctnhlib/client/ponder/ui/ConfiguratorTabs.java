@@ -64,6 +64,21 @@ final class ConfiguratorTabs {
         return buttons;
     }
 
+    static boolean expandCircuitTab(@Nullable ConfiguratorPanel panel) {
+        if (panel == null || !panel.isVisible()) {
+            return false;
+        }
+        for (ConfiguratorPanel.Tab tab : panel.getTabs()) {
+            if (configuratorOf(tab) instanceof CircuitFancyConfigurator) {
+                if (panel.getExpanded() != tab) {
+                    panel.expandTab(tab);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * 手动同步配置器自己的缓存。
      *

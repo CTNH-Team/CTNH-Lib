@@ -341,7 +341,7 @@ public final class PonderUiButtons {
     // ===== 按钮本体 =====
 
     /**
-     * 按钮：图标与那行小字都在自己的 render 里补画（控件是屏幕统一绘制的，别处画会被按钮的底盖住），
+     * 按钮：图标与那行小字都在自己的绘制阶段补画，
      * 并且跟着按钮自己的 fade 走 —— 切场景时整排会淡出，补画的部分必须同进同退，
      * 否则会留下一个没有底框的裸图标。
      */
@@ -352,16 +352,17 @@ public final class PonderUiButtons {
         }
 
         @Override
-        public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks) {
-            super.render(graphics, mouseX, mouseY, partialTicks);
-            if (!visible) {
-                return;
-            }
+        public void doRender(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks) {
+            super.doRender(graphics, mouseX, mouseY, partialTicks);
             float alpha = Mth.clamp(fade().getValue(partialTicks), 0F, 1F);
-            if (alpha < 0.05F) {
+            if (alpha < 0.1F) {
                 return;
             }
+            // BoxWidget draws its background at z with depth testing enabled.
+            graphics.pose().pushPose();
+            graphics.pose().translate(0, 0, z + 1);
             drawIcon(graphics, getX(), getY(), alpha);
+            graphics.pose().popPose();
             drawLabel(graphics, getX(), getY(), alpha);
             if (isMouseOver(mouseX, mouseY)) {
                 graphics.renderTooltip(Minecraft.getInstance().font,
